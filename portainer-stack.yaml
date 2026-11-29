@@ -1,0 +1,77 @@
+# Portainer stack: green taxi duration model (MLflow + API + Prometheus + Grafana).
+# Portainer -> Stacks -> Add stack -> Name: mlops-project -> Web editor (or Upload).
+#
+# It builds nothing: build the image first in a terminal:
+#   cd C:\Projects\mlops-project ; docker compose build api
+# (tag: mlops-project-api:latest, used by both the api and the mlflow service)
+# Train the model once so ./models exists (the api mounts it):
+#   uv run python -m src.train
+#
+# Set under "Environment variables" in Portainer:
+#   PROJECTS_DIR   optional, default /run/desktop/mnt/host/c/Projects (Docker Desktop path for C:\Projects)
+# No secrets.
+#
+# Opens at: MLflow http://127.0.0.1:5031   API http://127.0.0.1:8097/docs
+#           Prometheus http://127.0.0.1:9111   Grafana http://127.0.0.1:3011 (admin / admin)
+
+services:
+  mlflow:
+    image: mlops-project-api:latest
+    pull_policy: never
+    command: >
+      uv run --no-sync mlflow server --host 0.0.0.0 --port 5031
+      --backend-store-uri sqlite:////mlflow-data/mlflow.db
+      --artifacts-destination /mlflow-data/artifacts --serve-artifacts
+      --disable-security-middleware --workers 1
+    ports:
+      - "127.0.0.1:5031:5031"
+    volumes:
+      - mlflow-data:/mlflow-data
+    mem_limit: 1536m
+    restart: unless-stopped
+
+  api:
+    image: mlops-project-api:latest
+    pull_policy: never
+    environment:
+      DRIFT_WINDOW: "1000"
+    ports:
+      - "127.0.0.1:8097:8097"
+    volumes:
+      - ${PROJECTS_DIR:-/run/desktop/mnt/host/c/Projects}/mlops-project/models:/app/models:ro
+      - ${PROJECTS_DIR:-/run/desktop/mnt/host/c/Projects}/mlops-project/monitoring:/app/monitoring
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yaml"
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:9111:9090"
+    volumes:
+      - ${PROJECTS_DIR:-/run/desktop/mnt/host/c/Projects}/mlops-project/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3011:3000"
+    environment:
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ${PROJECTS_DIR:-/run/desktop/mnt/host/c/Projects}/mlops-project/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ${PROJECTS_DIR:-/run/desktop/mnt/host/c/Projects}/mlops-project/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
+  prometheus-data:
+  grafana-data:

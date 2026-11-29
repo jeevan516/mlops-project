@@ -1,0 +1,47 @@
+name: Train taxi model
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: "0.13.5"
+
+      - name: Install project dependencies
+        run: uv sync --locked
+
+      - name: Get the training data and verify it against the DVC md5
+        run: uv run python -m src.fetch_data
+
+      - name: Train (DVC stage), logging to a local MLflow store
+        env:
+          MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+        run: uv run dvc repro
+
+      - name: Show metrics
+        run: uv run dvc metrics show
+
+      - name: Smoke test the API and the drift endpoint
+        run: uv run python -m src.check_api
+
+      - name: Upload model, metrics and MLflow store
+        uses: actions/upload-artifact@v4
+        with:
+          name: taxi-model
+          path: |
+            models/
+            reports/train_metrics.json
+            mlflow.db
+            mlartifacts/
