@@ -22,12 +22,12 @@ services:
       uv run --no-sync mlflow server --host 0.0.0.0 --port 5031
       --backend-store-uri sqlite:////mlflow-data/mlflow.db
       --artifacts-destination /mlflow-data/artifacts --serve-artifacts
-      --disable-security-middleware --workers 1
+      --disable-security-middleware --workers 2
     ports:
       - "127.0.0.1:5031:5031"
     volumes:
       - mlflow-data:/mlflow-data
-    mem_limit: 1536m
+    mem_limit: 2g
     restart: unless-stopped
 
   api:
