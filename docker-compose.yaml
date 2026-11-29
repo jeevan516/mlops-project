@@ -1,0 +1,65 @@
+name: mlops-project
+
+services:
+  mlflow:
+    image: mlops-project-api:latest
+    build: .
+    command: >
+      uv run --no-sync mlflow server --host 0.0.0.0 --port 5031
+      --backend-store-uri sqlite:////mlflow-data/mlflow.db
+      --artifacts-destination /mlflow-data/artifacts --serve-artifacts
+      --disable-security-middleware --workers 2
+      --uvicorn-opts "--timeout-worker-healthcheck 300"
+    ports:
+      - "127.0.0.1:5031:5031"
+    volumes:
+      - mlflow-data:/mlflow-data
+    mem_limit: 2g
+    init: true
+    restart: unless-stopped
+
+  api:
+    image: mlops-project-api:latest
+    build: .
+    environment:
+      DRIFT_WINDOW: "1000"
+    ports:
+      - "127.0.0.1:8097:8097"
+    volumes:
+      - ./models:/app/models:ro
+      - ./monitoring:/app/monitoring
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yaml"
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:9111:9090"
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3011:3000"
+    environment:
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
+  prometheus-data:
+  grafana-data:

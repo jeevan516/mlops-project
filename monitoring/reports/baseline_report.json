@@ -1,0 +1,23 @@
+{
+  "rows_reference": 5000,
+  "rows_current": 2000,
+  "drifted_columns": 0,
+  "drift_share": 0.0,
+  "columns": {
+    "trip_distance": {
+      "score": 0.02987053591568743,
+      "threshold": 0.1,
+      "method": "Wasserstein distance (normed)"
+    },
+    "PULocationID": {
+      "score": 0.09225435518024182,
+      "threshold": 0.25,
+      "method": "psi"
+    },
+    "DOLocationID": {
+      "score": 0.14723377146871,
+      "threshold": 0.25,
+      "method": "psi"
+    }
+  }
+}

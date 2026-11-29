@@ -1,173 +1,83 @@
-# MLOps Project
+# Green Taxi Trip Duration: MLOps Project
 
-Use this repository as a **template** for your MLOps project. You will turn a notebook-based taxi trip-duration model into a reproducible MLOps workflow. You version training data with DVC, track runs with MLflow, automate training with GitHub Actions, serve predictions through an API, and monitor the system with Evidently, Prometheus, and Grafana.
+The supplied notebook (`01-train-ml-model.ipynb`) trains a linear regression on one month of NYC green taxi trips (January 2024) to predict trip duration in minutes from pickup zone, dropoff zone and distance. I turned it into a small MLOps workflow: training code in `src/`, data versioned with DVC, runs tracked in MLflow, a GitHub Actions retraining job, a FastAPI prediction API, and monitoring with Prometheus, Grafana and Evidently.
 
-The training notebook is included so you can start from the model used in the monitoring lesson. Keep your project small and use pull requests in your own repository to track your work, even when working alone.
+The model predicts the duration of a completed trip, so `trip_distance` is the taximeter distance, not an estimate known at pickup. The API replays historical trips.
 
-## Learning Objectives
-
-By the end of this repository, you should be able to:
-
-- Convert notebook experimentation into reusable training code.
-- Automate retraining with GitHub Actions.
-- Version training data and model artifacts with DVC and MLflow.
-- Serve a trained model through an API.
-- Monitor model behavior, data quality and operational metrics with an observability stack.
-
-## Learning Path
-
-| File / Folder | Description |
-|---|---|
-| [**Project Description**](project-description.md) | Assignment brief, deliverables, and suggested milestones. |
-| [**01 - Train an ML Model**](01-train-ml-model.ipynb) | Supplied taxi training notebook to refactor into reusable Python code. |
-
-### Additional Folders and Files
-
-| File / Folder | Description |
-|---|---|
-| [**assets**](assets/) | Visual aids referenced in the repository. |
-| [**solution/README.md**](solution/README.md) | Optional reference workflow using Iris, DVC, MLflow, FastAPI, and monitoring. |
-| [**solution/src**](solution/src/) | Data preparation, training, API, and report scripts for the reference solution. |
-| [**solution/monitoring**](solution/monitoring/) | Prometheus configuration and provisioned Grafana dashboard. |
-| [**solution/docker-compose.yaml**](solution/docker-compose.yaml) | The three-service reference stack. |
-| [**.github/workflows/reference-solution.yaml**](.github/workflows/reference-solution.yaml) | Existing workflow that validates the reference pipeline and API. |
-| [**pyproject.toml**](pyproject.toml) | Project configuration and dependencies. |
-| [**uv.lock**](uv.lock) | Dependency lock file shared by the notebook and reference solution. |
-
-The starter notebook comes from [mle-monitoring-in-ml](https://github.com/neuefische/mle-monitoring-in-ml/blob/2a805a98f7d6cf2266b291c0984c98f93bc6d9d3/01-train-ml-model.ipynb). The Iris solution illustrates the operational workflow; it is not a replacement for refactoring your taxi model.
-
-## Project Flow
+The `solution/` folder (Iris) is the template's reference and is untouched. More detail and measurements are in [PROJECT-NOTES.md](PROJECT-NOTES.md).
 
 ```mermaid
 flowchart TD
-    A["Training data"] --> B["DVC versioning"]
-    B --> C["GitHub Actions training job"]
-    C --> D["MLflow run tracking"]
-    C --> E["Trained model artifact"]
-    E --> F["Prediction API"]
-    F --> G["Prometheus metrics"]
-    F --> H["Evidently monitoring"]
-    G --> I["Grafana dashboards"]
-    H --> J["HTML drift report"]
+    A["green_tripdata_2024-01.parquet (DVC)"] --> B["dvc repro: src/train.py"]
+    B --> C["MLflow run + registered model"]
+    B --> D["models/model.joblib, reference.parquet"]
+    D --> E["FastAPI /predict"]
+    E --> F["Prometheus /metrics"]
+    E --> G["monitoring/requests.csv"]
+    F --> H["Grafana dashboard"]
+    G --> I["Evidently drift report"]
+    I --> F
 ```
 
-## Local Data Services
+## Layout
 
-The notebook uses a local MLflow SQLite tracking store. The reference solution provides an API, Prometheus, and Grafana through Docker Compose:
-
-| Service | Local URL |
+| Path | What it is |
 |---|---|
-| Notebook MLflow UI (when started) | <http://127.0.0.1:5000> |
-| Reference prediction API / Swagger UI | <http://127.0.0.1:8000/docs> |
-| Prometheus targets | <http://127.0.0.1:9090/targets> |
-| Grafana | <http://127.0.0.1:3000> |
+| `src/train.py`, `src/preprocess.py` | Training and cleaning, moved out of the notebook |
+| `src/fetch_data.py` | Downloads the TLC file and checks it against the DVC md5 |
+| `src/api.py` | FastAPI app: `/predict`, `/health`, `/metrics`, `/monitoring/drift` |
+| `src/monitoring.py`, `src/generate_report.py` | Evidently drift on the request log |
+| `src/send_requests.py` | Sends a baseline or a deliberately shifted batch to the API |
+| `src/check_api.py` | Smoke test, used in CI |
+| `dvc.yaml`, `data/*.dvc` | DVC stage and data pointer (repo root) |
+| `docker-compose.yaml`, `portainer-stack.yaml`, `Dockerfile` | MLflow, API, Prometheus, Grafana |
+| `monitoring/` | Prometheus config, Grafana provisioning and dashboard, Evidently reports |
+| `.github/workflows/train.yaml` | Retraining workflow |
 
-Grafana's initial local login is `admin` / `admin`. These services and default credentials are for local learning, not public deployment. Follow [solution/README.md](solution/README.md) to start the reference stack.
+## Run it
 
-## Prerequisites
-
-- **Docker Desktop**: required for the reference monitoring stack and for validating a containerized project. Follow the [installation instructions](https://docs.docker.com/get-docker/) if you do not have it yet. Make sure it is **installed and running** before starting the containers.
-
-## Setup
-
-Use [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.5 or newer
-and Python 3.13.17 or a newer 3.13 patch release, as defined in
-[`.python-version`](.python-version).
-
-Rebuild existing Docker images with `--pull --no-cache` after this update
-to refresh their system certificates and dependencies.
-
-> [!NOTE]
-> Throughout these steps, text in angle brackets like `<repo-name>` is a **placeholder**. Replace it, including the `< >` brackets, with your own value. For example, `cd <repo-name>` becomes `cd mle-mlops-project`.
-
-### 1. Use This Repository as a Template
-
-Click **Use this template** on GitHub.
-
-When creating the repository:
-
-- Set yourself as the **Owner**
-- Choose a repository name
-- Disable **Include all branches**
-- Click **Create repository**
-
-> [!IMPORTANT]
-> If you are working in pairs or groups, only **one person** should complete this step.
-
----
-
-### 2. Add Collaborators (Pairs/Groups Only)
-
-If working with teammates:
-
-1. Open the repository on GitHub
-2. Go to **Settings → Collaborators**
-3. Add your teammates as collaborators
-4. Share the repository link with your team
-
-Teammates should accept the invitation before continuing.
-
----
-
-### 3. Clone the Repository
-
-Copy the SSH URL from the **Code** button on GitHub, then run:
+Needs uv and Docker Desktop. All ports are on 127.0.0.1.
 
 ```bash
-git clone <copied-ssh-url>
+uv sync --locked
+docker compose build
+docker compose up -d                       # MLflow, API, Prometheus, Grafana
+uv run python -m src.fetch_data            # get the data, verify md5
+echo "MLFLOW_TRACKING_URI=http://127.0.0.1:5031" > .env
+PYTHONUTF8=1 uv run dvc repro              # train, log to MLflow, write models/
+docker restart mlops-project-api-1         # API reads models/ at startup
+uv run python -m src.send_requests --n 2000             # baseline batch
+curl -X POST 127.0.0.1:8097/monitoring/drift            # Evidently -> Prometheus gauges
+uv run python -m src.send_requests --n 1000 --shifted   # shifted batch
+curl -X POST 127.0.0.1:8097/monitoring/drift
+uv run python -m src.generate_report --name shifted_report --last 1000
 ```
 
-The copied SSH URL will look like `git@github.com:<your-username>/<repo-name>.git`.
+Without Docker: `uv run python -m src.train` logs to a local `mlflow.db`, and `uv run python -m src.check_api` runs the smoke test.
 
----
+| Service | URL |
+|---|---|
+| MLflow | <http://127.0.0.1:5031> |
+| API docs | <http://127.0.0.1:8097/docs> |
+| Prometheus targets | <http://127.0.0.1:9111/targets> |
+| Grafana (admin / admin) | <http://127.0.0.1:3011> (dashboard "Green Taxi Duration API") |
 
-### 4. Move into the Project Folder and Install Dependencies
-
-This project uses Python 3.13. The command below installs all dependencies and creates a virtual environment in `.venv/`.
+Example request:
 
 ```bash
-cd <repo-name>
-uv sync
+curl -X POST http://127.0.0.1:8097/predict -H "Content-Type: application/json" \
+  -d '{"PULocationID": 74, "DOLocationID": 42, "trip_distance": 1.9}'
+# {"predicted_duration_minutes":10.54,"model_version":"1"}
 ```
 
-The notebook and `solution/` share this environment. Do not create another environment inside `solution/`.
+The Docker images are tagged `mlops-project-api:latest` (used by both `api` and `mlflow`), `prom/prometheus:v3.15.0` and `grafana/grafana:13.2.3`. `portainer-stack.yaml` is the same stack without `build:`; its header says how to use it.
 
----
+## Results
 
-### 5. Create the Environment File
+- Test RMSE: 5.07 minutes (41,908 train rows, 10,478 test rows, seed 42).
+- Baseline batch of 2,000 held-out trips against the training reference: 0 of 3 columns drifted.
+- Shifted batch of 1,000 (distance x2.5, pickups from three zones): 3 of 3 drifted. Reports: `monitoring/reports/baseline_report.html` and `shifted_report.html`.
 
-Copy the template once:
+## CI
 
-```bash
-cp .env.example .env
-```
-
-Keep the default local tracking URI for the taxi notebook. The Iris reference solution manages its own tracking store in `solution/mlflow.db`.
-
-> [!CAUTION]
-> Never commit `.env`. It is git-ignored because environment files often hold secrets. Only `.env.example`, with placeholder or default values, belongs in the repository.
-
----
-
-### 6. Open the Repository in VS Code
-
-> [!NOTE]
-> Make sure you open VS Code from the project root so it automatically detects the environment created by `uv sync`.
-
-Launch VS Code in the project root folder:
-
-```bash
-code .
-```
-
-Then open [01-train-ml-model.ipynb](01-train-ml-model.ipynb) and select the Python environment created by `uv sync` as the kernel.
-
-Run the notebook from the project root. Python commands use `uv run`, so the environment is selected automatically; no manual activation is needed.
-
-## References & Further Reading
-
-- [DVC Pipelines](https://dvc.org/doc/user-guide/pipelines): Version training inputs and reproduce dependent stages.
-- [MLflow Model Registry Workflows](https://mlflow.org/docs/latest/ml/model-registry/workflow/): Register models, manage versions, and assign aliases.
-- [Evidently Reports](https://docs.evidentlyai.com/docs/library/report): Compare reference and current datasets and export reports.
-- [Prometheus Overview](https://prometheus.io/docs/introduction/overview/): Understand metric scraping, time series, and PromQL queries.
-- [Grafana Provisioning](https://grafana.com/docs/grafana/latest/administration/provisioning/): Load data sources and dashboards from version-controlled files.
+`train.yaml` runs on pushes to main, pull requests and manual dispatch: `uv sync --locked`, fetch the data and verify the DVC md5, `uv run dvc repro` (training logged to a local MLflow store), print metrics, run the API smoke check, upload the model and MLflow store as an artifact. The DVC data has no remote, so CI downloads the same public TLC file and checks its hash.
