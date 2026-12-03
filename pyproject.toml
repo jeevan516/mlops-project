@@ -28,12 +28,40 @@ dev = [
     "ipywidgets>=8.1.9",
     # MLflow records pip's version when packaging the notebook model.
     "pip>=26.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.rumdl]
-disable = ["MD013"]
+disable = ["MD013", "MD060"]
 
 [tool.uv]
 required-version = ">=0.13.5"
 # Apply certificate fixes without adding unused runtime packages.
 constraint-dependencies = ["certifi>=2026.10.19", "pip>=26.2.2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --cov=src --cov-report=term-missing"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.coverage.run]
+# Scripts that need the real data, the running stack or MLflow are covered by the
+# train workflow (dvc repro + src.check_api), not by unit tests.
+omit = [
+    "src/train.py",
+    "src/fetch_data.py",
+    "src/send_requests.py",
+    "src/generate_report.py",
+    "src/check_api.py",
+    "src/slice_metrics.py",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["solution", "*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -33,6 +33,18 @@ jobs:
       - name: Show metrics
         run: uv run dvc metrics show
 
+      - name: Regression gate (fail if RMSE is more than 2% worse than the committed metric)
+        run: |
+          git show HEAD:reports/train_metrics.json > /tmp/committed_metrics.json
+          uv run python - <<'EOF'
+          import json
+          old = json.load(open("/tmp/committed_metrics.json"))["rmse"]
+          new = json.load(open("reports/train_metrics.json"))["rmse"]
+          print(f"committed rmse {old:.4f}  retrained rmse {new:.4f}")
+          if new > old * 1.02:
+              raise SystemExit(f"Regression: rmse {new:.4f} > {old:.4f} * 1.02")
+          EOF
+
       - name: Smoke test the API and the drift endpoint
         run: uv run python -m src.check_api
 

@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -49,9 +49,7 @@ INPUT_DISTANCE = Histogram(
     "Trip distance received in prediction requests.",
     buckets=(0.5, 1, 2, 3, 5, 8, 12, 20, 40, 100),
 )
-DRIFT_SHARE = Gauge(
-    "api_drift_share", "Share of input columns Evidently flags as drifted."
-)
+DRIFT_SHARE = Gauge("api_drift_share", "Share of input columns Evidently flags as drifted.")
 DRIFT_COLUMN_SCORE = Gauge(
     "api_drift_column_score", "Evidently drift score per input column.", ["column"]
 )
@@ -68,16 +66,12 @@ class PredictionRequest(BaseModel):
 
     PULocationID: int = Field(..., ge=1, le=265, examples=[74])
     DOLocationID: int = Field(..., ge=1, le=265, examples=[42])
-    trip_distance: float = Field(
-        ..., ge=0.1, le=100, allow_inf_nan=False, examples=[1.9]
-    )
+    trip_distance: float = Field(..., ge=0.1, le=100, allow_inf_nan=False, examples=[1.9])
 
 
 def _load_model() -> tuple[Any, dict[str, Any]]:
     if not MODEL_PATH.exists() or not METADATA_PATH.exists():
-        raise FileNotFoundError(
-            "Model missing. Run `uv run python -m src.train` first."
-        )
+        raise FileNotFoundError("Model missing. Run `uv run python -m src.train` first.")
     return joblib.load(MODEL_PATH), json.loads(METADATA_PATH.read_text())
 
 
@@ -122,7 +116,7 @@ def predict(payload: PredictionRequest) -> dict[str, Any]:
         minutes = float(MODEL.predict([record])[0])
         _append_log(
             {
-                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
                 **record,
                 "prediction": minutes,
             }

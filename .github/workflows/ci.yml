@@ -1,0 +1,41 @@
+# Fast checks on every push and pull request: lint and unit/API tests with a coverage floor.
+# The tests use a tiny synthetic model, so they need no data download, DVC or MLflow.
+# Full retraining on the real data runs in train.yaml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: "0.13.5"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+
+      - name: Tests (coverage floor 90%)
+        run: uv run pytest --cov-fail-under=90

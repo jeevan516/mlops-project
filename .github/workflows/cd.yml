@@ -1,0 +1,86 @@
+# Publish the API image to GitHub Container Registry on every push to main and on version tags.
+#   ghcr.io/<owner>/mlops-project-api:<commit sha> and :latest (main) or :<tag> (tags)
+# The image holds the code and locked dependencies only. The model is NOT baked in: the API
+# mounts ./models (the DVC pipeline output) read-only at /app/models, exactly as in
+# docker-compose.yaml, so a retrained model never needs a new image.
+name: CD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/mlops-project-api
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=tag
+          labels: |
+            org.opencontainers.image.title=Green taxi trip-duration API
+            org.opencontainers.image.description=FastAPI service for the green taxi duration model (model mounted at /app/models)
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (with provenance and SBOM)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan the image for vulnerabilities (report only)
+        id: scan
+        uses: anchore/scan-action@v6
+        with:
+          image: ghcr.io/${{ github.repository_owner }}/mlops-project-api@${{ steps.build.outputs.digest }}
+          fail-build: false
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
+
+      - name: Image summary
+        run: |
+          {
+            echo "### Published"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo "digest: ${{ steps.build.outputs.digest }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
