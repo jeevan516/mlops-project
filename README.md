@@ -1,68 +1,78 @@
-# Green Taxi Trip Duration: MLOps Project
+# Green Taxi Trip Duration: MLOps Workflow
 
-The supplied notebook (`01-train-ml-model.ipynb`) trains a linear regression on one month of NYC green taxi trips (January 2024) to predict trip duration in minutes from pickup zone, dropoff zone and distance. I turned it into a small MLOps workflow: training code in `src/`, data versioned with DVC, runs tracked in MLflow, a GitHub Actions retraining job, a FastAPI prediction API, and monitoring with Prometheus, Grafana and Evidently.
+[![CI](https://github.com/jeevan516/mlops-project/actions/workflows/ci.yml/badge.svg)](https://github.com/jeevan516/mlops-project/actions/workflows/ci.yml)
+[![Train](https://github.com/jeevan516/mlops-project/actions/workflows/train.yaml/badge.svg)](https://github.com/jeevan516/mlops-project/actions/workflows/train.yaml)
+[![CD](https://github.com/jeevan516/mlops-project/actions/workflows/cd.yml/badge.svg)](https://github.com/jeevan516/mlops-project/actions/workflows/cd.yml)
+![Python 3.13](https://img.shields.io/badge/python-3.13-blue)
+![uv](https://img.shields.io/badge/deps-uv-purple)
 
-The model predicts the duration of a completed trip, so `trip_distance` is the taximeter distance, not an estimate known at pickup. The API replays historical trips.
+A notebook that predicts how long an NYC green taxi trip took, turned into a small but complete MLOps workflow:
+the training data is pinned with DVC, every run is tracked and registered in MLflow, GitHub Actions retrains the
+model and blocks regressions, a FastAPI service serves it, and Evidently, Prometheus and Grafana watch what the API
+is asked. The API image is published to GitHub Container Registry with an SBOM and build provenance.
 
-The `solution/` folder (Iris) is the template's reference and is untouched. More detail and measurements are in [PROJECT-NOTES.md](PROJECT-NOTES.md).
+> **Scope.** The model predicts the duration of a **completed** trip: `trip_distance` is the taximeter distance,
+> not something known at pickup. The API replays historical trips.
+
+## Results
+
+Held-out 20% of January 2024 (10,478 trips, seed 42):
+
+| Model | RMSE (min) | MAE (min) |
+|---|---|---|
+| Predict the training mean | 8.76 | 6.44 |
+| **Linear regression (served)** | **5.07** | **3.45** |
+
+| Monitoring check (Evidently) | Rows | Columns drifted |
+|---|---|---|
+| Replay of held-out trips | 2,000 | 0 of 3 |
+| Shifted batch (distance x2.5, three pickup zones) | 1,000 | 3 of 3 |
+
+Error by trip length, honest limits and the data are in the [model card](docs/model-card.md). How the numbers
+were measured, and what went wrong on the way, is in [PROJECT-NOTES.md](PROJECT-NOTES.md).
+
+## Architecture
 
 ```mermaid
-flowchart TD
-    A["green_tripdata_2024-01.parquet (DVC)"] --> B["dvc repro: src/train.py"]
-    B --> C["MLflow run + registered model"]
-    B --> D["models/model.joblib, reference.parquet"]
-    D --> E["FastAPI /predict"]
-    E --> F["Prometheus /metrics"]
-    E --> G["monitoring/requests.csv"]
-    F --> H["Grafana dashboard"]
-    G --> I["Evidently drift report"]
-    I --> F
+flowchart LR
+    TLC[(TLC parquet<br/>Jan 2024)] -->|md5 check| DVC[DVC stage<br/>src/train.py]
+    DVC --> MLF[(MLflow<br/>run + registry<br/>alias production)]
+    DVC --> ART[models/<br/>model, metadata,<br/>reference sample]
+    ART -->|mounted| API[FastAPI<br/>/predict /metrics]
+    API --> LOG[request log]
+    LOG --> EV[Evidently drift]
+    EV -->|gauges| API
+    API --> PROM[Prometheus]
+    PROM --> GRAF[Grafana]
+    GHA{{GitHub Actions}} -->|retrain + gate| DVC
+    GHA -->|image| GHCR[(GHCR)]
 ```
 
-## Layout
+Components, the request path and the decisions behind them: [docs/architecture.md](docs/architecture.md) and
+[docs/adr/](docs/adr/README.md).
 
-| Path | What it is |
-|---|---|
-| `src/train.py`, `src/preprocess.py` | Training and cleaning, moved out of the notebook |
-| `src/fetch_data.py` | Downloads the TLC file and checks it against the DVC md5 |
-| `src/api.py` | FastAPI app: `/predict`, `/health`, `/metrics`, `/monitoring/drift` |
-| `src/monitoring.py`, `src/generate_report.py` | Evidently drift on the request log |
-| `src/send_requests.py` | Sends a baseline or a deliberately shifted batch to the API |
-| `src/check_api.py` | Smoke test, used in CI |
-| `dvc.yaml`, `data/*.dvc` | DVC stage and data pointer (repo root) |
-| `docker-compose.yaml`, `portainer-stack.yaml`, `Dockerfile` | MLflow, API, Prometheus, Grafana |
-| `monitoring/` | Prometheus config, Grafana provisioning and dashboard, Evidently reports |
-| `.github/workflows/train.yaml` | Retraining workflow |
+## Quick start
 
-## Run it
-
-Needs uv and Docker Desktop. All ports are on 127.0.0.1.
+Needs [uv](https://docs.astral.sh/uv/) 0.13.5+ and Docker. On Windows without `make`, run the command shown
+in the [Makefile](Makefile) for each target.
 
 ```bash
-uv sync --locked
-docker compose build
-docker compose up -d                       # MLflow, API, Prometheus, Grafana
-uv run python -m src.fetch_data            # get the data, verify md5
-echo "MLFLOW_TRACKING_URI=http://127.0.0.1:5031" > .env
-PYTHONUTF8=1 uv run dvc repro              # train, log to MLflow, write models/
-docker restart mlops-project-api-1         # API reads models/ at startup
-uv run python -m src.send_requests --n 2000             # baseline batch
-curl -X POST 127.0.0.1:8097/monitoring/drift            # Evidently -> Prometheus gauges
-uv run python -m src.send_requests --n 1000 --shifted   # shifted batch
-curl -X POST 127.0.0.1:8097/monitoring/drift
-uv run python -m src.generate_report --name shifted_report --last 1000
+make setup             # uv sync --locked
+make check             # ruff + pytest (no data needed: tests use a tiny synthetic model)
+make up                # MLflow, API, Prometheus, Grafana
+make train             # download + verify data, dvc repro, log to MLflow
+make restart-api       # the API reads models/ at start-up
+make traffic           # replay 2,000 held-out trips
+make drift             # Evidently -> Prometheus gauges
+make traffic-shifted && make drift
 ```
-
-Without Docker: `uv run python -m src.train` logs to a local `mlflow.db`, and `uv run python -m src.check_api` runs the smoke test.
 
 | Service | URL |
 |---|---|
-| MLflow | <http://127.0.0.1:5031> |
 | API docs | <http://127.0.0.1:8097/docs> |
+| MLflow | <http://127.0.0.1:5031> |
 | Prometheus targets | <http://127.0.0.1:9111/targets> |
-| Grafana (admin / admin) | <http://127.0.0.1:3011> (dashboard "Green Taxi Duration API") |
-
-Example request:
+| Grafana (admin / admin, local only) | <http://127.0.0.1:3011> (dashboard "Green Taxi Duration API") |
 
 ```bash
 curl -X POST http://127.0.0.1:8097/predict -H "Content-Type: application/json" \
@@ -70,14 +80,57 @@ curl -X POST http://127.0.0.1:8097/predict -H "Content-Type: application/json" \
 # {"predicted_duration_minutes":10.54,"model_version":"1"}
 ```
 
-The Docker images are tagged `mlops-project-api:latest` (used by both `api` and `mlflow`), `prom/prometheus:v3.15.0` and `grafana/grafana:13.2.3`. `portainer-stack.yaml` is the same stack without `build:`; its header says how to use it.
+Or pull the published image: `docker pull ghcr.io/jeevan516/mlops-project-api:latest` (see
+[docs/deployment.md](docs/deployment.md)).
 
-## Results
+## Repository layout
 
-- Test RMSE: 5.07 minutes (41,908 train rows, 10,478 test rows, seed 42).
-- Baseline batch of 2,000 held-out trips against the training reference: 0 of 3 columns drifted.
-- Shifted batch of 1,000 (distance x2.5, pickups from three zones): 3 of 3 drifted. Reports: `monitoring/reports/baseline_report.html` and `shifted_report.html`.
+```text
+src/                 fetch_data, preprocess, train, api, monitoring, slice_metrics, send_requests, check_api
+tests/               preprocessing, API (TestClient) and drift tests on a synthetic model
+data/                DVC pointer for the TLC file (the parquet itself is not in git)
+models/              DVC output: model.joblib, model_metadata.json, reference.parquet (not in git)
+reports/             train_metrics.json (DVC metric, in git), slice_metrics.json
+monitoring/          Prometheus config, Grafana provisioning + dashboard, Evidently reports
+docs/                architecture, model card, deployment, decision records (adr/)
+.github/workflows/   ci.yml (lint + tests), train.yaml (retrain + gate), cd.yml (image to GHCR)
+docker-compose.yaml  local stack; portainer-stack.yaml is the same without build:
+dvc.yaml, dvc.lock   the training stage
+solution/            the template's Iris reference solution, untouched
+```
 
-## CI
+## Engineering practices
 
-`train.yaml` runs on pushes to main, pull requests and manual dispatch: `uv sync --locked`, fetch the data and verify the DVC md5, `uv run dvc repro` (training logged to a local MLflow store), print metrics, run the API smoke check, upload the model and MLflow store as an artifact. The DVC data has no remote, so CI downloads the same public TLC file and checks its hash.
+- **Reproducible training:** locked dependencies (`uv.lock`), a pinned Python, a DVC stage, a fixed seed, and the
+  training file checked against its DVC md5 before use.
+- **Tracked and registered:** every run logs params, RMSE, the data md5 and the GitHub run ID to MLflow and registers
+  a model version under the `production` alias.
+- **Regression gate:** `train.yaml` retrains from scratch on every push and pull request, and fails if RMSE is more
+  than 2% worse than the metric committed with that code.
+- **Tests:** 18 tests (preprocessing, API, drift) with a 90% coverage floor in CI; ruff lint and format checks.
+- **Delivery:** `cd.yml` publishes `ghcr.io/jeevan516/mlops-project-api` tagged with the commit SHA, with an SBOM and
+  provenance attestation, and a Grype vulnerability scan.
+- **Validated input and safe defaults:** Pydantic ranges on every field; all ports on 127.0.0.1.
+
+## Known limits
+
+- One month of data, a random split (not by time), and a linear model on three inputs. Error grows with distance
+  (RMSE 3.3 under 2 miles, 11.8 over 10 miles).
+- Monitoring watches inputs only: true durations are unknown at request time, so live accuracy is not measured.
+- Drift runs when `POST /monitoring/drift` is called; there is no scheduler or alert that retrains automatically.
+- The published image needs a `models/` folder mounted to serve predictions ([ADR-0003](docs/adr/0003-model-mounted-not-baked.md)).
+- No public demo: everything listens on localhost ([ADR-0005](docs/adr/0005-localhost-only-ports.md)).
+
+## Mapping to the assignment
+
+The task is in [project-description.md](project-description.md).
+
+| Deliverable | Where |
+|---|---|
+| Training code outside the notebook | [src/train.py](src/train.py), [src/preprocess.py](src/preprocess.py) |
+| Training data versioned with DVC | [dvc.yaml](dvc.yaml), [data/green_tripdata_2024-01.parquet.dvc](data/green_tripdata_2024-01.parquet.dvc) |
+| Runs and artifacts tracked with MLflow | `src/train.py`; experiment `green-taxi-monitoring`, model `green-taxi-ride-duration` |
+| Retraining automated with GitHub Actions | [.github/workflows/train.yaml](.github/workflows/train.yaml) |
+| Model served through an API | [src/api.py](src/api.py) |
+| Monitoring with Evidently, Prometheus and Grafana | [src/monitoring.py](src/monitoring.py), [monitoring/](monitoring/) |
+| Baseline and shifted traffic | [src/send_requests.py](src/send_requests.py), reports in `monitoring/reports/` |

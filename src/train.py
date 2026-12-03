@@ -5,7 +5,7 @@ Run from the repository root: `uv run python -m src.train`
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import joblib
 import mlflow
@@ -76,9 +76,7 @@ def register(client: MlflowClient, model_info, run_id: str) -> str:
         model_id=model_info.model_id,
         run_id=run_id,
     )
-    client.set_registered_model_alias(
-        REGISTERED_MODEL_NAME, "production", version.version
-    )
+    client.set_registered_model_alias(REGISTERED_MODEL_NAME, "production", version.version)
     return version.version
 
 
@@ -119,9 +117,9 @@ def main() -> None:
 
         MODEL_DIR.mkdir(exist_ok=True)
         joblib.dump(pipeline, MODEL_PATH)
-        X_train.sample(
-            min(REFERENCE_ROWS, len(X_train)), random_state=RANDOM_STATE
-        ).to_parquet(REFERENCE_PATH)
+        X_train.sample(min(REFERENCE_ROWS, len(X_train)), random_state=RANDOM_STATE).to_parquet(
+            REFERENCE_PATH
+        )
         metadata = {
             "model_name": REGISTERED_MODEL_NAME,
             "model_version": version,
@@ -131,7 +129,7 @@ def main() -> None:
             "rows_train": len(X_train),
             "rows_test": len(X_test),
             "data_md5": data_md5,
-            "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         METADATA_PATH.write_text(json.dumps(metadata, indent=2))
         METRICS_PATH.parent.mkdir(exist_ok=True)

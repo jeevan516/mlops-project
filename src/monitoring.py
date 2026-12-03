@@ -16,9 +16,7 @@ CAT_METHOD = "psi"
 CAT_THRESHOLD = 0.25
 
 
-def load_current(
-    log_path: Path = REQUEST_LOG_PATH, last: int | None = None
-) -> pd.DataFrame:
+def load_current(log_path: Path = REQUEST_LOG_PATH, last: int | None = None) -> pd.DataFrame:
     """Read the request log (inputs only, zone IDs as strings)."""
     df = pd.read_csv(log_path, dtype={"PULocationID": str, "DOLocationID": str})
     df = df[FEATURES]
@@ -28,15 +26,11 @@ def load_current(
 def run_drift(current: pd.DataFrame, reference_path: Path = REFERENCE_PATH):
     """Return the Evidently snapshot and a small summary dict."""
     if len(current) < MIN_ROWS:
-        raise ValueError(
-            f"Need at least {MIN_ROWS} logged requests, have {len(current)}"
-        )
+        raise ValueError(f"Need at least {MIN_ROWS} logged requests, have {len(current)}")
     reference = pd.read_parquet(reference_path)[FEATURES]
     snapshot = Report(
         metrics=[DataDriftPreset(cat_method=CAT_METHOD, cat_threshold=CAT_THRESHOLD)]
-    ).run(
-        reference_data=reference, current_data=current
-    )
+    ).run(reference_data=reference, current_data=current)
     drifted, share, columns = None, None, {}
     for metric in snapshot.dict()["metrics"]:
         name = metric["metric_name"]

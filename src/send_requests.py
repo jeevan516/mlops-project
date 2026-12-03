@@ -7,10 +7,10 @@ uv run python -m src.send_requests --n 500 --shifted
 import argparse
 
 import requests
+from sklearn.model_selection import train_test_split
 
 from src.config import TARGET
 from src.train import RANDOM_STATE, TEST_SIZE, load_dataset
-from sklearn.model_selection import train_test_split
 
 
 def build_batch(n: int, shifted: bool):
