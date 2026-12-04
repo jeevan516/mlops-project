@@ -9,27 +9,27 @@ stages:
       size: 1362284
     - path: src/config.py
       hash: md5
-      md5: a89c3f4de87a1f87f3f7bb05f98eae47
-      size: 894
+      md5: 00909f552f4eb2f0fa473c4e7e57a7ce
+      size: 1050
     - path: src/fetch_data.py
       hash: md5
       md5: c999257618a729b5d24d1e8fd965cb09
       size: 1258
     - path: src/preprocess.py
       hash: md5
-      md5: 600aafef8e854ed067ca93a30733c76b
-      size: 649
+      md5: ed3e381c940b7a05e8cfd225870a5cfb
+      size: 621
     - path: src/train.py
       hash: md5
-      md5: e6061a36eb429ffc93b2d1b91152fa60
-      size: 4553
+      md5: 3aae8fc3ad4dfc0aa01a4a2646a23b16
+      size: 5651
     outs:
     - path: models
       hash: md5
-      md5: 3930fd7cf5c22e4056fb81252165b68c.dir
-      size: 68412
+      md5: f05c15ef6c035070c1af9d4c05135e9c.dir
+      size: 2433341
       nfiles: 3
     - path: reports/train_metrics.json
       hash: md5
-      md5: 4a9d8468aac7074b33a9dfeb3364fc0a
-      size: 33
+      md5: a975f327b0887b3bd52b5b43f4389888
+      size: 410

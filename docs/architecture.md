@@ -8,7 +8,7 @@ flowchart LR
     subgraph offline["Offline: training (dvc repro)"]
         TLC[(TLC green taxi<br/>Jan 2024 parquet)] -->|fetch_data: md5 check| DATA[data/*.parquet<br/>DVC-tracked]
         DATA --> PRE[preprocess.py<br/>duration 1-60 min, distance 0.1-100 mi]
-        PRE --> TRAIN[train.py<br/>DictVectorizer + LinearRegression<br/>80/20 split, seed 42]
+        PRE --> TRAIN[train.py<br/>linear + LightGBM side by side<br/>80/20 split, seed 42<br/>lower RMSE is served]
         TRAIN --> MLF[(MLflow<br/>run, skops model,<br/>registry alias 'production')]
         TRAIN --> ART[models/<br/>model.joblib, metadata,<br/>reference.parquet]
         TRAIN --> MET[reports/train_metrics.json<br/>in git]
@@ -33,7 +33,7 @@ flowchart LR
 |---|---|---|
 | Data fetch | `src/fetch_data.py` | Downloads the public TLC file and refuses it if its md5 differs from `data/*.parquet.dvc` |
 | Preprocessing | `src/preprocess.py` | Duration in minutes, outlier filters, zone IDs as categorical strings (same behaviour as the notebook) |
-| Training | `src/train.py`, `dvc.yaml` | One DVC stage; logs params, RMSE, the skops model and the data md5 to MLflow; registers a version and points alias `production` at it |
+| Training | `src/train.py`, `src/models.py`, `dvc.yaml` | One DVC stage; trains linear regression and LightGBM on the same split, logs each (params, RMSE/MAE/R², skops model, data md5) to its own MLflow run, registers the better one and points alias `production` at it |
 | Serving | `src/api.py` | Validated input (zones 1-265, distance 0.1-100 mi); every prediction is appended to the request log |
 | Drift | `src/monitoring.py` | Evidently on the last `DRIFT_WINDOW` requests vs a 5,000-row reference sampled from the training split |
 | Metrics | `src/api.py` | Request counter, latency / prediction / distance histograms, drift share and per-column drift gauges |

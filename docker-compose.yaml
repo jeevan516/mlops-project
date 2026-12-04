@@ -40,6 +40,7 @@ services:
       - "127.0.0.1:9111:9090"
     volumes:
       - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
       - prometheus-data:/prometheus
     restart: unless-stopped
 

@@ -1,8 +1,8 @@
 {
   "overall": {
     "rows": 10478,
-    "rmse": 5.07,
-    "mae": 3.45
+    "rmse": 4.54,
+    "mae": 2.95
   },
   "mean_baseline": {
     "rows": 10478,
@@ -12,45 +12,45 @@
   "by_distance": {
     "<1 mi": {
       "rows": 1807,
-      "rmse": 3.54,
-      "mae": 2.83
+      "rmse": 2.62,
+      "mae": 1.58
     },
     "1-2 mi": {
       "rows": 3874,
-      "rmse": 3.3,
-      "mae": 2.37
+      "rmse": 2.93,
+      "mae": 2.06
     },
     "2-5 mi": {
       "rows": 3529,
-      "rmse": 5.32,
-      "mae": 3.74
+      "rmse": 4.83,
+      "mae": 3.44
     },
     "5-10 mi": {
       "rows": 1020,
-      "rmse": 8.29,
-      "mae": 6.16
+      "rmse": 7.83,
+      "mae": 5.84
     },
     ">10 mi": {
       "rows": 248,
-      "rmse": 11.77,
-      "mae": 9.57
+      "rmse": 10.18,
+      "mae": 8.15
     }
   },
   "top_pickup_zones": {
     "74": {
       "rows": 2324,
-      "rmse": 3.98,
-      "mae": 2.89
+      "rmse": 3.77,
+      "mae": 2.64
     },
     "75": {
       "rows": 1625,
-      "rmse": 4.49,
-      "mae": 3.08
+      "rmse": 4.19,
+      "mae": 2.7
     },
     "43": {
       "rows": 570,
-      "rmse": 4.43,
-      "mae": 3.14
+      "rmse": 3.74,
+      "mae": 2.58
     }
   }
 }

@@ -18,15 +18,20 @@ is asked. The API image is published to GitHub Container Registry with an SBOM a
 
 Held-out 20% of January 2024 (10,478 trips, seed 42):
 
-| Model | RMSE (min) | MAE (min) |
-|---|---|---|
-| Predict the training mean | 8.76 | 6.44 |
-| **Linear regression (served)** | **5.07** | **3.45** |
+| Model | RMSE (min) | MAE (min) | R² |
+|---|---|---|---|
+| Predict the training mean | 8.76 | 6.44 | 0.00 |
+| Linear regression | 5.07 | 3.45 | 0.67 |
+| **LightGBM (served)** | **4.54** | **2.95** | **0.73** |
+
+Both models see the same three inputs and the same split; `src/train.py` trains them side by side, logs each to
+MLflow and serves the one with the lower test RMSE ([ADR-0006](docs/adr/0006-lightgbm-served-model.md)). LightGBM
+is better on every trip-length band, most of all on short trips (RMSE 3.54 → 2.62 under 1 mile).
 
 | Monitoring check (Evidently) | Rows | Columns drifted |
 |---|---|---|
 | Replay of held-out trips | 2,000 | 0 of 3 |
-| Shifted batch (distance x2.5, three pickup zones) | 1,000 | 3 of 3 |
+| Shifted batch (distance x2.5, three pickup zones) | 1,000 | 2 of 3 (distance and pickup zone; the unchanged dropoff zone scored 0.24 vs 0.25, and 0.29 in an earlier run) |
 
 Error by trip length, honest limits and the data are in the [model card](docs/model-card.md). How the numbers
 were measured, and what went wrong on the way, is in [PROJECT-NOTES.md](PROJECT-NOTES.md).
@@ -77,11 +82,32 @@ make traffic-shifted && make drift
 ```bash
 curl -X POST http://127.0.0.1:8097/predict -H "Content-Type: application/json" \
   -d '{"PULocationID": 74, "DOLocationID": 42, "trip_distance": 1.9}'
-# {"predicted_duration_minutes":10.54,"model_version":"1"}
+# {"predicted_duration_minutes":...,"model_version":"2","model_type":"lightgbm"}
 ```
 
 Or pull the published image: `docker pull ghcr.io/jeevan516/mlops-project-api:latest` (see
 [docs/deployment.md](docs/deployment.md)).
+
+## Monitoring
+
+![Grafana dashboard after a baseline and a shifted batch](assets/grafana-dashboard.png)
+
+| Grafana panel | Metric |
+|---|---|
+| Model in use, served model test RMSE | `api_model_info{model,version,trained_at}`, `api_model_test_rmse_minutes` |
+| Requests per second by endpoint and status | `api_http_requests_total{endpoint,method,status}` |
+| Latency p50 / p95 by endpoint | `api_http_request_duration_seconds` (histogram) |
+| Error ratio (5xx / all), prediction errors | `api_http_requests_total`, `api_prediction_errors_total` |
+| Prediction distribution, average prediction | `api_predicted_duration_minutes` (histogram) |
+| Drift detected, drift share, score per column | `api_drift_detected`, `api_drift_columns_drifted`, `api_drift_share`, `api_drift_column_score` |
+| Predictions served, input distance, prediction latency | `api_prediction_requests_total`, `api_input_trip_distance_miles`, `api_prediction_latency_seconds` |
+
+| Alert (`monitoring/alerts.yaml`) | Fires when |
+|---|---|
+| `TaxiApiDown` | Prometheus cannot scrape the API for 1 minute |
+| `TaxiApiHighErrorRate` | more than 5% of requests return 5xx for 2 minutes |
+| `TaxiApiSlowPredictions` | p95 latency of `/predict` above 250 ms for 5 minutes |
+| `TaxiInputDriftDetected` | the last drift check flagged at least one input column |
 
 ## Repository layout
 
@@ -103,19 +129,24 @@ solution/            the template's Iris reference solution, untouched
 
 - **Reproducible training:** locked dependencies (`uv.lock`), a pinned Python, a DVC stage, a fixed seed, and the
   training file checked against its DVC md5 before use.
-- **Tracked and registered:** every run logs params, RMSE, the data md5 and the GitHub run ID to MLflow and registers
-  a model version under the `production` alias.
+- **Tracked and registered:** each candidate (linear, LightGBM) gets its own MLflow run with params, RMSE, MAE, R²,
+  the data md5 and the GitHub run ID; the better one is registered under the `production` alias.
+- **Monitored:** Prometheus scrapes request rate, latency per endpoint, error count, the prediction distribution,
+  the served model and Evidently drift; Grafana shows them on a provisioned dashboard; four alert rules (below).
 - **Regression gate:** `train.yaml` retrains from scratch on every push and pull request, and fails if RMSE is more
   than 2% worse than the metric committed with that code.
-- **Tests:** 18 tests (preprocessing, API, drift) with a 90% coverage floor in CI; ruff lint and format checks.
+- **Tests:** 26 tests (preprocessing, model comparison, API and metrics, drift), 98% coverage against a 90% floor
+  in CI; ruff lint and format checks.
 - **Delivery:** `cd.yml` publishes `ghcr.io/jeevan516/mlops-project-api` tagged with the commit SHA, with an SBOM and
   provenance attestation, and a Grype vulnerability scan.
 - **Validated input and safe defaults:** Pydantic ranges on every field; all ports on 127.0.0.1.
 
 ## Known limits
 
-- One month of data, a random split (not by time), and a linear model on three inputs. Error grows with distance
-  (RMSE 3.3 under 2 miles, 11.8 over 10 miles).
+- One month of data, a random split (not by time), and only three inputs. Error grows with distance
+  (RMSE 2.6-2.9 under 2 miles, 10.2 over 10 miles).
+- The alert rules are evaluated by Prometheus (visible at <http://127.0.0.1:9111/alerts>), but no Alertmanager
+  sends notifications yet.
 - Monitoring watches inputs only: true durations are unknown at request time, so live accuracy is not measured.
 - Drift runs when `POST /monitoring/drift` is called; there is no scheduler or alert that retrains automatically.
 - The published image needs a `models/` folder mounted to serve predictions ([ADR-0003](docs/adr/0003-model-mounted-not-baked.md)).

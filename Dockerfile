@@ -1,8 +1,9 @@
 FROM ghcr.io/astral-sh/uv:0.13.5 AS uv
 FROM python:3.13.17-slim-bookworm
 
+# libgomp1: the OpenMP runtime LightGBM loads when it is imported.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
