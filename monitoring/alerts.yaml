@@ -1,0 +1,37 @@
+groups:
+  - name: taxi-api
+    rules:
+      - alert: TaxiApiHighErrorRate
+        expr: >
+          sum(rate(api_http_requests_total{status=~"5.."}[5m]))
+          / clamp_min(sum(rate(api_http_requests_total[5m])), 1e-9) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of API requests fail"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over 5 minutes."
+      - alert: TaxiApiSlowPredictions
+        expr: >
+          histogram_quantile(0.95, sum by (le)
+          (rate(api_http_request_duration_seconds_bucket{endpoint="/predict"}[5m]))) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 /predict latency above 250 ms"
+          description: "p95 is {{ $value | humanizeDuration }}."
+      - alert: TaxiInputDriftDetected
+        expr: api_drift_detected == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "Evidently flags drift in the API inputs"
+          description: "{{ $value }}: at least one input column drifted in the last window; check the drift report and consider retraining."
+      - alert: TaxiApiDown
+        expr: up{job="taxi-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot scrape the taxi API"

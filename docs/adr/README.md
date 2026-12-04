@@ -10,3 +10,4 @@ Each one comes from something that happened while building it (see [PROJECT-NOTE
 | [0003](0003-model-mounted-not-baked.md) | The API image does not contain the model; `models/` is mounted | accepted |
 | [0004](0004-metric-in-git-regression-gate.md) | The training metric lives in git and gates retraining | accepted |
 | [0005](0005-localhost-only-ports.md) | Every service port is bound to 127.0.0.1 | accepted |
+| [0006](0006-lightgbm-served-model.md) | LightGBM replaces linear regression as the served model | accepted |

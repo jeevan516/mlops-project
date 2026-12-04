@@ -54,11 +54,52 @@ DRIFT_COLUMN_SCORE = Gauge(
     "api_drift_column_score", "Evidently drift score per input column.", ["column"]
 )
 DRIFT_ROWS = Gauge("api_drift_current_rows", "Requests in the last drift window.")
+DRIFT_DETECTED = Gauge(
+    "api_drift_detected",
+    "1 when Evidently flags at least one drifted input column in the last window, else 0.",
+)
+DRIFTED_COLUMNS = Gauge("api_drift_columns_drifted", "Input columns Evidently flags as drifted.")
+PREDICTION_ERRORS = Counter("api_prediction_errors_total", "Prediction requests that failed.")
+HTTP_REQUESTS = Counter(
+    "api_http_requests_total",
+    "HTTP requests by endpoint, method and status.",
+    ["endpoint", "method", "status"],
+)
+HTTP_LATENCY = Histogram(
+    "api_http_request_duration_seconds",
+    "HTTP request latency by endpoint.",
+    ["endpoint", "method"],
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+)
+MODEL_INFO = Gauge(
+    "api_model_info",
+    "The model being served (value is always 1).",
+    ["model", "version", "trained_at"],
+)
+MODEL_RMSE = Gauge("api_model_test_rmse_minutes", "Test RMSE of the served model, in minutes.")
 
 LOG_LOCK = threading.Lock()
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Green Taxi Trip Duration API", version="1.0.0")
+app = FastAPI(title="Green Taxi Trip Duration API", version="1.1.0")
+
+
+@app.middleware("http")
+async def http_metrics(request, call_next):
+    """Count and time every request. Unknown paths share one label (no label explosion)."""
+    route = request.scope.get("route")
+    start = perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route") or route
+        endpoint = getattr(route, "path", None) or "other"
+        if endpoint != "/metrics":
+            HTTP_REQUESTS.labels(endpoint, request.method, str(status)).inc()
+            HTTP_LATENCY.labels(endpoint, request.method).observe(perf_counter() - start)
 
 
 class PredictionRequest(BaseModel):
@@ -76,6 +117,12 @@ def _load_model() -> tuple[Any, dict[str, Any]]:
 
 
 MODEL, MODEL_METADATA = _load_model()
+MODEL_INFO.labels(
+    model=str(MODEL_METADATA.get("model_type", "linear")),
+    version=str(MODEL_METADATA.get("model_version", "unknown")),
+    trained_at=str(MODEL_METADATA.get("trained_at", "unknown")),
+).set(1)
+MODEL_RMSE.set(float(MODEL_METADATA.get("rmse", 0)))
 
 
 def _append_log(row: dict[str, Any]) -> None:
@@ -94,6 +141,7 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "model_version": MODEL_METADATA["model_version"],
+        "model_type": MODEL_METADATA.get("model_type", "linear"),
         "rmse": MODEL_METADATA["rmse"],
     }
 
@@ -128,8 +176,10 @@ def predict(payload: PredictionRequest) -> dict[str, Any]:
         return {
             "predicted_duration_minutes": round(minutes, 2),
             "model_version": MODEL_METADATA["model_version"],
+            "model_type": MODEL_METADATA.get("model_type", "linear"),
         }
     except Exception as exc:
+        PREDICTION_ERRORS.inc()
         logger.exception("Prediction failed")
         raise HTTPException(status_code=500, detail="Prediction unavailable") from exc
 
@@ -147,6 +197,8 @@ def drift() -> dict[str, Any]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     write_report(snapshot, "api_drift_report")
     DRIFT_SHARE.set(summary["drift_share"])
+    DRIFT_DETECTED.set(1 if (summary.get("drifted_columns") or 0) > 0 else 0)
+    DRIFTED_COLUMNS.set(summary.get("drifted_columns") or 0)
     DRIFT_ROWS.set(summary["rows_current"])
     for column in FEATURES:
         DRIFT_COLUMN_SCORE.labels(column=column).set(summary["columns"][column]["score"])
